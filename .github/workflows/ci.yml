@@ -1,0 +1,35 @@
+name: Terraform CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Format and validate Terraform
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.11.4
+      - name: Check formatting
+        run: terraform fmt -check -recursive
+      - name: Check shell scripts and YAML
+        run: |
+          bash -n scripts/bootstrap-backend.sh scripts/destroy-runtime.sh scripts/plan-root.sh scripts/terraform-workspace-guard.sh scripts/test-infra.sh
+          ruby -e 'require "yaml"; ARGV.each { |file| YAML.load_file(file) }' .github/workflows/ci.yml .github/workflows/trivy.yml
+      - name: Test backend, plan and destroy safety with AWS/Terraform shims
+        run: bash scripts/test-infra.sh
+      - name: Validate base
+        run: |
+          terraform -chdir=base init -backend=false -input=false
+          terraform -chdir=base validate
+      - name: Validate runtime
+        run: |
+          terraform -chdir=runtime init -backend=false -input=false
+          terraform -chdir=runtime validate
