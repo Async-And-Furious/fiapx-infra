@@ -30,3 +30,19 @@ variable "ses_test_emails" {
   type        = list(string)
   default     = []
 }
+
+variable "newrelic_account_id" {
+  description = "Id da conta New Relic, usado como External ID da role da integração AWS. Vem de TF_VAR_newrelic_account_id."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9]+$", var.newrelic_account_id))
+    error_message = "newrelic_account_id must be the numeric New Relic account id."
+  }
+}
+
+variable "newrelic_aws_account_id" {
+  description = "Conta AWS da New Relic que assume a role. Confira o valor na tela de vínculo da New Relic."
+  type        = string
+  default     = "754728514883"
+}

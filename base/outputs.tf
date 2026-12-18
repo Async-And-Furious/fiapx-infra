@@ -22,3 +22,8 @@ output "ses_remetente" {
   description = "E-mail remetente do SES."
   value       = var.ses_sender_email
 }
+
+output "newrelic_role_arn" {
+  description = "ARN da role a informar no vínculo da conta AWS na New Relic (API polling)."
+  value       = aws_iam_role.newrelic.arn
+}
