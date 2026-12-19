@@ -6,7 +6,7 @@ Terraform fica separado em `base` (persistente) e `runtime` (temporário).
 ## Planejamento local
 
 Configure uma sessão AWS para a conta FIAP X e forneça `TF_VAR_ses_sender_email`
-fora do repositório antes de planejar `base`. Consulte
+e `TF_VAR_newrelic_account_id` fora do repositório antes de planejar `base`. Consulte
 [`docs/hml-backend.md`](docs/hml-backend.md) para o bootstrap e as permissões do
 backend.
 
@@ -18,6 +18,25 @@ scripts/plan-root.sh runtime
 ```
 
 Esses comandos apenas inicializam e planejam; não aplicam mudanças.
+
+## base: integração AWS da New Relic (fiapx-video-api#28)
+
+`base/newrelic.tf` cria a role `fiapx-hml-newrelic-integracao`, que a New Relic assume
+para ler no CloudWatch as métricas das 4 filas (mensagens visíveis, idade da mais antiga,
+DLQs). Fica no `base` porque as filas também ficam: o `down` não apaga a integração.
+
+- **Trust:** conta AWS da New Relic (`newrelic_aws_account_id`, padrão `754728514883`), com
+  External ID = id da conta New Relic (`TF_VAR_newrelic_account_id`).
+- **Permissões:** a lista mínima da New Relic para API polling (CloudWatch, Config,
+  Resource Groups Tagging, `sqs:ListQueues`), mais `GetQueueAttributes`/`ListQueueTags`
+  só nas filas da FIAP X. Não usa o `ReadOnlyAccess`.
+
+**Vínculo (uma vez, manual, depois do apply do `base`):** na New Relic, *Infrastructure* →
+*AWS* → *Add an AWS account* → *API Polling*. Confira se a conta AWS mostrada na tela
+é a do `newrelic_aws_account_id`, informe a saída `newrelic_role_arn`, dê o nome
+`fiapx-hml` e deixe só a integração **SQS**, na região `us-east-2`. Os dados chegam
+como `QueueSample` (`provider = 'SqsQueue'`) em até ~10 min. Confira os nomes dos
+atributos com `SELECT * FROM QueueSample SINCE 30 minutes ago LIMIT 1`.
 
 ## Destruição do runtime em HML
 
