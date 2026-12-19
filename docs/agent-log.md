@@ -144,3 +144,65 @@
 - Execução remota/GitHub Actions, bloqueio efetivo de merge, artefato em forks
   reais e AWS/EKS permanecem sem validação. Variante Ponytail: `ponytail`
   (gate mínimo, documentação e validação focada).
+
+## 2026-12-18 — FIAP X #8, verificação de acesso em HML
+
+- Cópia isolada da `main` remota em `c5dfc9f47e8199c58eac6270721117f9d98bd206`,
+  com a fundação da PR #2 e SQS/SES da PR #1. O checkout anterior em `7055ab6`
+  preservou as cópias locais do README e deste log, conferidas por checksum.
+- A AWS CLI, um perfil local e credenciais AWS autorizadas não estavam
+  disponíveis. O console pediu login e o navegador não encontrou login salvo
+  para a AWS. A identidade e a conta não foram confirmadas pelo STS, e o estado
+  do provedor e o eventual bloqueio à criação no IAM ficaram indeterminados.
+- O README aponta para a consulta somente leitura, que exige a conta esperada
+  antes de consultar o provedor, e o guia registra a configuração manual de
+  OIDC, a alternativa IAM condicionada ao bloqueio e o acesso EKS `/32` durante
+  a execução. Nenhuma mudança na AWS ou nos workflows foi realizada.
+- Terraform `1.11.4`: `fmt -check`, `init -backend=false` e `validate` passaram em
+  `base` e `runtime`. Os testes simulados confirmaram as chaves distintas, lock
+  nativo, workspace `default` e `down` restrito a `runtime`. Bash e YAML passaram
+  na checagem de sintaxe. A receita de OIDC passou em nove cenários com AWS CLI
+  simulada, incluindo conta errada, falha de STS, leitura negada e audiência.
+- No código de backend, o bucket usa o prefixo `fiapx-tfstate-`. A busca textual
+  ampla da issue encontra uma referência legada usada em um teste de exclusão.
+  O GitHub indica `main` protegida no `fiapx-video-worker` e desprotegida em
+  `fiapx-infra` e `fiapx-video-api`. Bucket real, `plan` remoto, `up`, `down`,
+  autenticação do runner e isolamento dos states na AWS permanecem pendentes.
+- Ponytail aplicado: `ponytail` e `ponytail-review`, com revisão do diff, testes
+  locais, `git diff --check` e varredura de segredos no patch.
+
+## 2026-12-18 — FIAP X #8, guarda de conta HML (r2)
+
+- Base `c5dfc9f47e8199c58eac6270721117f9d98bd206`. O bootstrap aceitava
+  qualquer conta de 12 dígitos retornada pelo STS. Agora exige a conta
+  esperada em `FIAPX_HML_ACCOUNT_ID` antes de acessar S3. Os scripts de plano
+  e desligamento já usam esse bootstrap. O backend também recebe
+  `allowed_account_ids` para validar as credenciais que o Terraform resolver.
+- Com AWS e Terraform simulados, o teste falhou sobre o patch anterior e
+  passou com a guarda. São 30 combinações de rejeição em cinco entradas,
+  sem chamada a S3, Terraform ou gravação de backend. Os caminhos válidos
+  verificam o bucket da conta esperada, chaves distintas e lock nativo,
+  com o desligamento restrito a `runtime`. Reprodução local:
+  `bash scripts/test-infra.sh`.
+- A consulta de OIDC passou em nove cenários simulados. Sintaxe Bash e YAML,
+  `terraform fmt -check -recursive` e `init -backend=false` seguido de
+  `validate` passaram para a versão 1.11.4, em `base` e `runtime`. Testes e
+  validação Terraform usaram ambiente sem credenciais e rede isolada.
+- Ponytail e Ponytail Review aplicados aos chamadores, ao diff e aos testes.
+  O guia descreve a configuração administrativa de OIDC, a restrição à
+  `main`, a alternativa IAM de menor privilégio e a recuperação verificável
+  do endpoint EKS também após cancelamento. A revisão independente desta
+  versão e os aceites em HML e GitHub permanecem pendentes.
+
+## FIAP X #8, identificador OIDC no guia (r3)
+
+- Sobre o r2, o guia agora usa o formato padrão imutável do `sub` com os
+  IDs da organização e do repositório. O ambiente `hml` continua restrito
+  à branch `main`. O guia pede confirmação do valor emitido para cada job
+  autorizado antes de aplicar a política.
+- A comparação local usou os metadados dos três repositórios no GitHub e
+  exemplos de claims. Passaram seis combinações válidas e 30 rejeições
+  esperadas, incluindo o formato antigo, outra audiência e contexto fora
+  da `main`. Passaram também a suíte simulada e a checagem Bash e YAML.
+- Emissão de token, autenticação em AWS e regra real do ambiente `hml`
+  seguem pendentes de validação autorizada.

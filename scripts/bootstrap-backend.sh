@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Create or secure the Phase 5 state bucket and write one fixed Terraform key.
 # Usage: scripts/bootstrap-backend.sh <base|runtime> [output-file] [create|existing]
+# FIAPX_HML_ACCOUNT_ID must be exported with the expected 12-digit account ID.
 set -euo pipefail
 
 state=${1:?usage: bootstrap-backend.sh <base|runtime> [output-file]}
@@ -22,9 +23,17 @@ if [[ "$region" != "us-east-2" ]]; then
   exit 2
 fi
 
-account_id=$(aws sts get-caller-identity --query Account --output text)
-if [[ ! "$account_id" =~ ^[0-9]{12}$ ]]; then
-  echo "AWS did not return a valid 12-digit account ID." >&2
+expected_account_id=${FIAPX_HML_ACCOUNT_ID:-}
+if [[ ! "$expected_account_id" =~ ^[0-9]{12}$ ]]; then
+  echo "FIAPX_HML_ACCOUNT_ID must be set to the expected 12-digit HML account ID." >&2
+  exit 2
+fi
+if ! account_id=$(aws sts get-caller-identity --query Account --output text); then
+  echo "Unable to verify the AWS account with STS; refusing backend access." >&2
+  exit 1
+fi
+if [[ "$account_id" != "$expected_account_id" ]]; then
+  echo "STS did not return the expected HML account; refusing backend access." >&2
   exit 1
 fi
 if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
@@ -76,6 +85,7 @@ key          = "fiapx-infra/$state/terraform.tfstate"
 region       = "$region"
 encrypt      = true
 use_lockfile = true
+allowed_account_ids = ["$expected_account_id"]
 EOF
 
 echo "Backend config written for fiapx-infra/$state/terraform.tfstate."
