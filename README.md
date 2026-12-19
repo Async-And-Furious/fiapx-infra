@@ -19,6 +19,16 @@ scripts/plan-root.sh runtime
 
 Esses comandos apenas inicializam e planejam; não aplicam mudanças.
 
+## base: registro de imagens ECR
+
+O `base/ecr.tf` configura os repositórios privados `fiapx-hml-video-api` e
+`fiapx-hml-video-worker` em `us-east-2`, com tags de imagem imutáveis e
+varredura a cada push. A política retém as 10 imagens mais recentes por
+repositório. Esse limite é a proposta para HML em revisão na
+[#9](https://github.com/Async-And-Furious/fiapx-video-api/issues/9).
+Os dois repositórios pertencem ao state `base` e ficam fora do `down` de
+`runtime`.
+
 ## base: integração AWS da New Relic (fiapx-video-api#28)
 
 `base/newrelic.tf` cria a role `fiapx-hml-newrelic-integracao`, que a New Relic assume
