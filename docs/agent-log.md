@@ -206,3 +206,10 @@
   da `main`. Passaram também a suíte simulada e a checagem Bash e YAML.
 - Emissão de token, autenticação em AWS e regra real do ambiente `hml`
   seguem pendentes de validação autorizada.
+
+## FIAP X #8, ajustes de revisão da PR #4
+
+- O guia inclui a variável obrigatória da New Relic no plano de `base`.
+- O CI verifica a sintaxe de cada script Bash e para no primeiro erro.
+- Ponytail Review conferiu o guia com as variáveis de Terraform, a suíte
+  simulada e a rejeição de um erro de sintaxe no segundo script.

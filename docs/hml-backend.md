@@ -63,8 +63,9 @@ bootstrap não cria nem altera o bucket: confirma que ele existe e lê seus
 controles antes de gerar a configuração. Requer `s3:ListBucket`, `s3:GetBucketVersioning`,
 `s3:GetEncryptionConfiguration` e `s3:GetBucketPublicAccessBlock`. Nenhum modo
 cria roles IAM ou aplica Terraform.
-Antes de executar `plan` em `base/`, configure externamente `TF_VAR_ses_sender_email`
-e, quando necessário, `TF_VAR_ses_test_emails`.
+Antes de executar `plan` em `base/`, configure externamente
+`TF_VAR_ses_sender_email` e `TF_VAR_newrelic_account_id`. Se precisar de
+endereços de teste do SES, configure também `TF_VAR_ses_test_emails`.
 
 ```bash
 scripts/plan-root.sh base
