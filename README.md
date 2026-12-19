@@ -5,10 +5,10 @@ Terraform fica separado em `base` (persistente) e `runtime` (temporário).
 
 ## Planejamento local
 
-Configure uma sessão AWS para a conta FIAP X e forneça `TF_VAR_ses_sender_email`
-e `TF_VAR_newrelic_account_id` fora do repositório antes de planejar `base`. Consulte
-[`docs/hml-backend.md`](docs/hml-backend.md) para o bootstrap e as permissões do
-backend.
+Configure a [sessão AWS de HML](docs/hml-backend.md#sessão-aws-de-hml) e exporte
+`FIAPX_HML_ACCOUNT_ID` com o ID esperado da conta. Forneça
+`TF_VAR_ses_sender_email` e `TF_VAR_newrelic_account_id` fora do repositório
+antes de planejar `base`.
 
 Planeje na ordem abaixo; o segundo state pode depender dos outputs do primeiro:
 
@@ -40,7 +40,8 @@ atributos com `SELECT * FROM QueueSample SINCE 30 minutes ago LIMIT 1`.
 
 ## Destruição do runtime em HML
 
-Use o comando abaixo somente após autorização para destruir o HML. Ele destrói
+Use a mesma sessão AWS com `FIAPX_HML_ACCOUNT_ID` exportado. Execute o comando
+abaixo somente após autorização para destruir o HML. Ele destrói
 os recursos gerenciados pelo state `runtime` no workspace `default`. A frase
 `DESTROY HML` é a confirmação exigida pelo script; depois de fornecê-la, não há
 outra confirmação interativa. O alvo configurado exclui `base`, mas a
@@ -54,14 +55,12 @@ scripts/destroy-runtime.sh 'DESTROY HML'
 
 O CI valida Terraform sem usar o backend e roda testes simulados. O Trivy reprova
 achados `CRITICAL`; severidades inferiores não reprovam por severidade. Quando
-gerado, o SARIF é preservado como artefato por sete dias. Os workflows AWS
-remotos de `plan`, `up` e `down` ainda não foram implementados. A forma de
-autenticação AWS do GitHub Actions e o acesso do CI à API do EKS aguardam decisão
-do grupo. O SCP da conta pode bloquear a criação do provedor OIDC; a alternativa
-também não foi escolhida. O bootstrap OIDC específico permanece pendente até
-essa decisão. O `scripts/plan-root.sh` documentado acima planeja localmente e
-não configura acesso remoto do CI.
-Segredos não entram neste repositório.
+gerado, o SARIF é preservado como artefato por sete dias. Ainda faltam a
+implementação e a homologação dos workflows remotos de `plan`, `up` e `down`.
+Faça a [verificação de OIDC em HML](docs/hml-backend.md#verificar-oidc-em-hml).
+O guia descreve a [configuração manual pela CLI](docs/hml-backend.md#configuração-manual-de-oidc-em-hml),
+reservada a administradores autorizados, e os controles da alternativa IAM
+restrita à `main` e da restauração do acesso ao EKS.
 
 ## base: filas SQS e SES (#11)
 

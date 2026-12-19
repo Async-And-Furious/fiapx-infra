@@ -21,7 +21,9 @@ jobs:
         run: terraform fmt -check -recursive
       - name: Check shell scripts and YAML
         run: |
-          bash -n scripts/bootstrap-backend.sh scripts/destroy-runtime.sh scripts/plan-root.sh scripts/terraform-workspace-guard.sh scripts/test-infra.sh
+          for script in scripts/*.sh; do
+            bash -n "$script" || exit $?
+          done
           ruby -e 'require "yaml"; ARGV.each { |file| YAML.load_file(file) }' .github/workflows/ci.yml .github/workflows/trivy.yml
       - name: Test backend, plan and destroy safety with AWS/Terraform shims
         run: bash scripts/test-infra.sh

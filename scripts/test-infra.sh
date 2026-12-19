@@ -15,11 +15,18 @@ cat > "$tmp/bin/aws" <<'MOCK_AWS'
 set -euo pipefail
 printf 'aws %s\n' "$*" >> "$MOCK_LOG"
 case "$*" in
-  'sts get-caller-identity'*) printf '123456789012\n' ;;
+  'sts get-caller-identity --query Account --output text')
+    printf '%s\n' "${MOCK_STS_ACCOUNT-123456789012}"
+    exit "${MOCK_STS_STATUS:-0}" ;;
   *'get-bucket-versioning'*) [[ "${MOCK_FAIL_CONTROL:-}" != versioning ]] || exit 9; printf 'Enabled\n' ;;
   *'get-bucket-encryption'*) [[ "${MOCK_FAIL_CONTROL:-}" != encryption ]] || exit 9; printf 'AES256\n' ;;
   *'get-public-access-block'*) [[ "${MOCK_FAIL_CONTROL:-}" != public-access ]] || exit 9; printf 'True\tTrue\tTrue\tTrue\n' ;;
   *'head-bucket'*) [[ "${MOCK_NO_BUCKET:-}" != true ]] || exit 8; exit 0 ;;
+  's3api create-bucket --bucket fiapx-tfstate-123456789012 --region us-east-2 --create-bucket-configuration LocationConstraint=us-east-2'|\
+  's3api wait bucket-exists --bucket fiapx-tfstate-123456789012'|\
+  's3api put-bucket-versioning --bucket fiapx-tfstate-123456789012 '*|\
+  's3api put-bucket-encryption --bucket fiapx-tfstate-123456789012 '*|\
+  's3api put-public-access-block --bucket fiapx-tfstate-123456789012 '*) ;;
   *) printf 'unexpected AWS call: %s\n' "$*" >&2; exit 10 ;;
 esac
 MOCK_AWS
@@ -31,8 +38,47 @@ MOCK_TERRAFORM
 chmod +x "$tmp/bin/aws" "$tmp/bin/terraform"
 
 export PATH="$tmp/bin:$PATH" MOCK_LOG="$tmp/calls.log" AWS_REGION=us-east-2
+unset TF_WORKSPACE TF_DATA_DIR GITHUB_ACTIONS
+unset MOCK_STS_ACCOUNT MOCK_STS_STATUS MOCK_NO_BUCKET MOCK_FAIL_CONTROL
+export FIAPX_HML_ACCOUNT_ID=123456789012
 fail() { echo "FAIL: $*" >&2; exit 1; }
 reset_log() { : > "$MOCK_LOG"; }
+
+# Every entry point must stop before any S3 or Terraform call or backend write.
+for operation in bootstrap-create bootstrap-existing plan-base plan-runtime down; do
+  case "$operation" in
+    bootstrap-create) command=("$tmp/repo/scripts/bootstrap-backend.sh" base "$tmp/repo/base/backend.hcl" create) ;;
+    bootstrap-existing) command=("$tmp/repo/scripts/bootstrap-backend.sh" runtime "$tmp/repo/runtime/backend.hcl" existing) ;;
+    plan-base|plan-runtime) command=("$tmp/repo/scripts/plan-root.sh" "${operation#plan-}") ;;
+    down) command=("$tmp/repo/scripts/destroy-runtime.sh" 'DESTROY HML') ;;
+  esac
+
+  for scenario in wrong-account missing-account invalid-account empty-sts invalid-sts failed-sts; do
+    reset_log
+    expected_log='aws sts get-caller-identity --query Account --output text'
+    case "$scenario" in
+      wrong-account) settings=(MOCK_STS_ACCOUNT=210987654321) ;;
+      missing-account) settings=(-u FIAPX_HML_ACCOUNT_ID); expected_log= ;;
+      invalid-account) settings=(FIAPX_HML_ACCOUNT_ID=123); expected_log= ;;
+      empty-sts) settings=(MOCK_STS_ACCOUNT=) ;;
+      invalid-sts) settings=(MOCK_STS_ACCOUNT=None) ;;
+      failed-sts) settings=(MOCK_STS_STATUS=9) ;;
+    esac
+    if env "${settings[@]}" "${command[@]}" >/dev/null 2>&1; then
+      fail "$operation accepted $scenario"
+    fi
+    [[ $(<"$MOCK_LOG") == "$expected_log" ]] || fail "$operation made unexpected calls for $scenario"
+    [[ ! -e "$tmp/repo/base/backend.hcl" && ! -e "$tmp/repo/runtime/backend.hcl" ]] ||
+      fail "$operation wrote a backend after $scenario"
+  done
+done
+
+reset_log
+MOCK_NO_BUCKET=true "$tmp/repo/scripts/bootstrap-backend.sh" base "$tmp/bootstrap.hcl" >/dev/null
+grep -Fxq 'aws s3api create-bucket --bucket fiapx-tfstate-123456789012 --region us-east-2 --create-bucket-configuration LocationConstraint=us-east-2' \
+  "$MOCK_LOG" || fail 'bootstrap did not create the expected bucket'
+grep -Eq '^allowed_account_ids[[:blank:]]*= \["123456789012"\]$' "$tmp/bootstrap.hcl" ||
+  fail 'bootstrap did not restrict Terraform credentials to the expected account'
 
 reset_log
 if "$tmp/repo/scripts/destroy-runtime.sh" 'DESTROY PROD' >/dev/null 2>&1; then fail 'bad confirmation accepted'; fi
@@ -85,6 +131,7 @@ for root in base runtime; do
   mkdir -p "$tmp/repo/$root/.terraform"
   printf 'default\n' > "$tmp/repo/$root/.terraform/environment"
   "$tmp/repo/scripts/plan-root.sh" "$root" >/dev/null
+  grep -q 'bucket       = "fiapx-tfstate-123456789012"' "$tmp/repo/$root/backend.hcl" || fail "$root plan selected the wrong account bucket"
   grep -q "key          = \"fiapx-infra/$root/terraform.tfstate\"" "$tmp/repo/$root/backend.hcl" || fail "$root plan wrote wrong state key"
   grep -q 'use_lockfile = true' "$tmp/repo/$root/backend.hcl" || fail "$root plan backend omitted native lock"
   grep -q "terraform workspace=default -chdir=$tmp/repo/$root init -input=false -reconfigure -backend-config=backend.hcl" "$MOCK_LOG" || fail "$root plan did not initialize its fixed backend/workspace"
@@ -111,6 +158,7 @@ reset_log
 mkdir -p "$tmp/repo/runtime/.terraform"
 printf 'default\n' > "$tmp/repo/runtime/.terraform/environment"
 "$tmp/repo/scripts/destroy-runtime.sh" 'DESTROY HML' >/dev/null
+grep -q 'bucket       = "fiapx-tfstate-123456789012"' "$tmp/repo/runtime/backend.hcl" || fail 'down selected the wrong account bucket'
 grep -q 'key          = "fiapx-infra/runtime/terraform.tfstate"' "$tmp/repo/runtime/backend.hcl" || fail 'wrong runtime state key'
 grep -q 'terraform workspace=default -chdir=.*runtime destroy' "$MOCK_LOG" || fail 'destroy did not pin default runtime workspace'
 grep -q 'use_lockfile = true' "$tmp/repo/runtime/backend.hcl" || fail 'native lock not configured'
