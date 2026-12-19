@@ -126,6 +126,17 @@
 - Variantes Ponytail: `ponytail` (ajuste documental) e `ponytail-review`
   (checagem estática); validações automatizadas não executadas.
 
+## 2026-12-19 · FIAP X #10, bucket persistente
+
+- Configurado o S3 de vídeos e ZIPs em `base` com ownership do bucket,
+  bloqueio público completo e criptografia padrão SSE-S3. A proposta de
+  expiração de `videos/` em 1 dia segue pendente no épico #7.
+- Ponytail e Ponytail Review aplicados. Validados em rede isolada o
+  `fmt`, o `validate` das duas raízes, a suíte de infraestrutura e o
+  plano simulado do bucket, incluindo a ausência de regras de expiração.
+- O 403 anônimo e a preservação dos objetos após `down` dependem de
+  homologação autorizada. O RDS aguarda a VPC da #9 e a decisão de dados.
+
 ## 2026-12-14 — FIAP X #8, gate Trivy CRITICAL
 
 - Conforme aprovação explícita do limiar `CRITICAL`, o workflow Trivy reprova
