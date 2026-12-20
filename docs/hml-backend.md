@@ -36,6 +36,11 @@ para sem gravar o backend. O backend gerado também usa `allowed_account_ids`
 para que o próprio Terraform valide a conta das credenciais que resolver.
 [Configuração do backend S3][backend-s3]
 
+O provider AWS de `base` também usa `allowed_account_ids`, com o mesmo ID
+esperado. `scripts/plan-root.sh base` repassa `FIAPX_HML_ACCOUNT_ID` como
+`hml_account_id`. Para operações autorizadas diretamente no Terraform de
+`base`, informe `-var="hml_account_id=${FIAPX_HML_ACCOUNT_ID:?}"`.
+
 ## Bootstrap e uso local
 
 O bootstrap precisa da AWS CLI e da [sessão de HML](#sessão-aws-de-hml). Na

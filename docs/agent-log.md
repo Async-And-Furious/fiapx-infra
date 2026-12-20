@@ -213,3 +213,19 @@
 - O CI verifica a sintaxe de cada script Bash e para no primeiro erro.
 - Ponytail Review conferiu o guia com as variáveis de Terraform, a suíte
   simulada e a rejeição de um erro de sintaxe no segundo script.
+
+## 2026-12-20 — FIAP X #8, trava da conta no provider de base
+
+- Base da PR #4: `ecf7c7878e3cbdf8007c07ee5269d03199dac138`.
+- O provider AWS de `base` exige que a conta da sessão corresponda a
+  `hml_account_id`. O script de plano passa o mesmo ID esperado usado pelo
+  bootstrap, a partir de `FIAPX_HML_ACCOUNT_ID`.
+- Em uma cópia de `base` com state local, o provider AWS 5.100.0 consultou
+  serviços simulados. Antes da correção, a conta divergente passou pelo STS
+  e chegou ao SSM. Com a trava, parou no STS; a conta esperada concluiu o
+  plano. ID ausente, vazio, curto, alfabético ou nulo falhou sem chamadas.
+- Passaram `terraform fmt -check -recursive`, `terraform validate` nas duas
+  raízes, sintaxe Bash e a suíte de infraestrutura. O teste de regressão
+  verifica o argumento de conta de `base` no fluxo de plano.
+- Ponytail e Ponytail Review aplicados. Revisões independentes e homologação
+  na AWS continuam pendentes.

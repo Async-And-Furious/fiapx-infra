@@ -130,19 +130,23 @@ for root in base runtime; do
   reset_log
   mkdir -p "$tmp/repo/$root/.terraform"
   printf 'default\n' > "$tmp/repo/$root/.terraform/environment"
-  "$tmp/repo/scripts/plan-root.sh" "$root" >/dev/null
+  plan_call="terraform workspace=default -chdir=$tmp/repo/$root plan -input=false"
+  if [[ "$root" == base ]]; then
+    plan_call+=" -var=hml_account_id=123456789012"
+  fi
+  TF_VAR_hml_account_id=210987654321 "$tmp/repo/scripts/plan-root.sh" "$root" >/dev/null
   grep -q 'bucket       = "fiapx-tfstate-123456789012"' "$tmp/repo/$root/backend.hcl" || fail "$root plan selected the wrong account bucket"
   grep -q "key          = \"fiapx-infra/$root/terraform.tfstate\"" "$tmp/repo/$root/backend.hcl" || fail "$root plan wrote wrong state key"
   grep -q 'use_lockfile = true' "$tmp/repo/$root/backend.hcl" || fail "$root plan backend omitted native lock"
   grep -q "terraform workspace=default -chdir=$tmp/repo/$root init -input=false -reconfigure -backend-config=backend.hcl" "$MOCK_LOG" || fail "$root plan did not initialize its fixed backend/workspace"
-  grep -q "terraform workspace=default -chdir=$tmp/repo/$root plan -input=false" "$MOCK_LOG" || fail "$root plan did not target its selected root"
+  grep -Fxq "$plan_call" "$MOCK_LOG" || fail "$root plan did not use its expected arguments"
   if grep -q 'put-bucket-\|create-bucket' "$MOCK_LOG"; then fail "$root plan existing mode mutated the bucket"; fi
 
   reset_log
   mkdir -p "$tmp/alternate-data"
   printf 'default\n' > "$tmp/alternate-data/environment"
   TF_DATA_DIR="$tmp/alternate-data" "$tmp/repo/scripts/plan-root.sh" "$root" >/dev/null
-  grep -q "terraform workspace=default -chdir=$tmp/repo/$root plan -input=false" "$MOCK_LOG" || fail "$root plan rejected absolute TF_DATA_DIR with default workspace"
+  grep -Fxq "$plan_call" "$MOCK_LOG" || fail "$root plan rejected absolute TF_DATA_DIR with default workspace"
 
   reset_log
   if MOCK_FAIL_CONTROL=versioning "$tmp/repo/scripts/plan-root.sh" "$root" >/dev/null 2>&1; then fail "$root plan accepted unreadable bucket controls"; fi
