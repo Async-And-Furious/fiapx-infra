@@ -144,3 +144,36 @@
 - Execução remota/GitHub Actions, bloqueio efetivo de merge, artefato em forks
   reais e AWS/EKS permanecem sem validação. Variante Ponytail: `ponytail`
   (gate mínimo, documentação e validação focada).
+
+## 2026-12-21 — FIAP X #12, Cognito no base
+
+- Worktree `issue-12-cognito-base`, branch `feat/12-cognito-base`, a partir
+  de `origin/main` em `4b3d1a5f68832dac72d8c9d74834b58a38e5e685`.
+- A ADR-0006 coloca o User Pool no state persistente. Conforme a ADR-0005 e
+  a decisão do PM/TL, o autocadastro via `SignUp` fica disponível junto com a
+  criação administrativa para a #33 e a #34. A política pede pelo menos
+  8 caracteres, com maiúscula, minúscula, número e símbolo.
+- O app client público permite `USER_PASSWORD_AUTH`. As saídas do Cognito
+  retornam os dois IDs. O pool confirma e-mails no autocadastro e antes de
+  trocar o endereço de uma conta.
+- Checagens com Terraform 1.11.4 e AWS provider 5.100.0. Formatação recursiva,
+  validação de `base` e `runtime` com backend desativado, plano focado com
+  provider simulado e teste de infraestrutura com simuladores.
+- Variantes `ponytail` e `ponytail-review` aplicadas ao incremento, ao teste
+  e à relação entre o state `base` e o `down` do `runtime`.
+- Login com emissão de JWT e persistência após `down` e `up` aguardam
+  homologação autorizada. API Gateway e VPC Link dependem da #9. Pod Identity
+  depende dos recursos e ARNs da #9, #10 e #11.
+
+## 2026-12-21 — FIAP X #12, teste de Cognito no CI
+
+- O CI inicializava e validava a raiz `base` sem executar as asserções
+  do Cognito. A etapa seguinte agora roda
+  `terraform -chdir=base test -filter=tests/cognito.tftest.hcl`.
+- Validação local em cópia isolada com Terraform 1.11.4 e provider AWS
+  5.100.0 do cache, sem backend ou credenciais. Passaram YAML, formatação,
+  init/validate de `base` e `runtime`, teste simulado do Cognito (1/1)
+  e `scripts/test-infra.sh`. Em uma cópia descartável, alterar a senha
+  mínima para 9 fez o teste falhar na asserção esperada.
+- Ponytail e Ponytail Review aplicadas. Homologação e decisão sobre
+  privacidade do autocadastro com e-mails reais seguem pendentes.
