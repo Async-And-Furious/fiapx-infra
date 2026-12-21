@@ -27,3 +27,13 @@ output "newrelic_role_arn" {
   description = "ARN da role a informar no vínculo da conta AWS na New Relic (API polling)."
   value       = aws_iam_role.newrelic.arn
 }
+
+output "cognito_user_pool_id" {
+  description = "ID do User Pool persistente do Cognito."
+  value       = aws_cognito_user_pool.fiapx.id
+}
+
+output "cognito_user_pool_client_id" {
+  description = "ID do app client público do Cognito."
+  value       = aws_cognito_user_pool_client.cli.id
+}

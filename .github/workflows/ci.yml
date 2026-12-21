@@ -29,6 +29,8 @@ jobs:
         run: |
           terraform -chdir=base init -backend=false -input=false
           terraform -chdir=base validate
+      - name: Test Cognito with mocked AWS provider
+        run: terraform -chdir=base test -filter=tests/cognito.tftest.hcl
       - name: Validate runtime
         run: |
           terraform -chdir=runtime init -backend=false -input=false

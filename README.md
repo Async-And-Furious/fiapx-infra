@@ -19,6 +19,26 @@ scripts/plan-root.sh runtime
 
 Esses comandos apenas inicializam e planejam; não aplicam mudanças.
 
+## Cognito no base (#12)
+
+O User Pool fica no state persistente `base`, fora do alvo do `down` do
+`runtime`. O e-mail é obrigatório no cadastro e serve para o login.
+Administradores podem criar usuários para os testes. O autocadastro usa
+`SignUp` com confirmação por e-mail. A senha exige ao menos 8 caracteres,
+com maiúscula, minúscula, número e símbolo.
+[ADR-0005](https://github.com/Async-And-Furious/fiapx-video-api/blob/main/docs/adr/0005-autenticacao-cognito-e-borda.md)
+
+O app client público usa `USER_PASSWORD_AUTH` sem segredo. A CLI e as
+integrações usam as saídas `cognito_user_pool_id` e `cognito_user_pool_client_id`.
+
+Em um checkout isolado, inicialize o Terraform sem backend e rode o teste
+com o provider simulado.
+
+```bash
+terraform -chdir=base init -backend=false -input=false -lockfile=readonly
+terraform -chdir=base test -filter=tests/cognito.tftest.hcl
+```
+
 ## base: integração AWS da New Relic (fiapx-video-api#28)
 
 `base/newrelic.tf` cria a role `fiapx-hml-newrelic-integracao`, que a New Relic assume
