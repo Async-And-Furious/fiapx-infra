@@ -1,5 +1,17 @@
 # Agent log
 
+## 2026-12-19 · FIAP X #9, registro de imagens
+
+- Adicionado o módulo ECR em `base` para API e worker, com scan no push, tags
+  imutáveis e proposta de retenção das 10 imagens mais recentes por repositório.
+- Ponytail e Ponytail Review aplicados. Passaram `fmt -check -recursive`,
+  `validate` nas duas raízes, plano com provider simulado e a suíte simulada
+  de infraestrutura em rede isolada.
+- O ECR pertence ao state persistente. O aceite após um `down` real continua
+  pendente. Antes do cluster, falta confirmar na conta HML o saldo de pelo
+  menos 4 vCPUs de Spot padrão em `us-east-2`. A decisão sobre falta de
+  capacidade Spot continua no [épico #7](https://github.com/Async-And-Furious/fiapx-video-api/issues/7).
+
 ## 2026-12-13 — FIAP X #8, primeiro incremento local
 
 - Base: `main` em `e4cba0350a3a37c779ecdb605d203aa181900cd4`, no worktree
