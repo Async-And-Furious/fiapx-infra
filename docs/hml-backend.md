@@ -226,10 +226,28 @@ proteção. [Regras de ambientes do GitHub][ambientes]
   `DESTROY HML` é confirmação adicional e o alvo é `runtime/default`.
   [Revisão independente no GitHub][ambientes]
 
-O CI de PR segue com validação e simulação sem credenciais ou state remoto.
-Deixe o plano real em PR pendente de decisão. A solução aprovada precisa
-isolar código de PR da identidade e do state reais. A abertura do endpoint
-do EKS depende do cluster e de autorização própria.
+### Plano sintético em PR
+
+O check `Format and validate Terraform` roda `terraform test` em modo `plan`
+para `base` e `runtime`. Cada raiz usa um provider AWS simulado, variáveis
+fictícias e state de teste vazio em memória. `base` planeja a criação dos
+recursos com os dados de teste. `runtime` pode retornar sem mudanças enquanto
+estiver sem recursos. Falhas de configuração ou de isolamento reprovam o check.
+
+O CI inicializa os providers com os lockfiles e `-backend=false`. O runner
+`ubuntu-24.04` usa `sudo -n` para criar um namespace de rede vazio com
+`unshare --net`. Antes de executar o Terraform, `setpriv` volta ao UID e GID
+do runner, remove grupos suplementares e capacidades e impede que o processo
+ganhe privilégios. O plano roda com ambiente limpo, sem credenciais AWS e sem
+rede IP. Se o isolamento ou a redução de privilégios falhar, o passo termina
+antes de executar o plano. Para reproduzir, inicialize as duas raízes com os
+comandos do CI e rode o passo `Plan base and runtime with synthetic data
+(PR only)` como usuário comum em Linux com `sudo -n`, `unshare` e `setpriv`.
+
+O resultado sintético aparece no log do PR. O `PLAN` real compara código com o
+state de HML e permanece no candidato manual e inativo, restrito à `main`
+protegida quando for autorizado. A abertura do endpoint do EKS depende do
+cluster e de autorização própria.
 
 ### Recuperação após falha ao gravar estado
 

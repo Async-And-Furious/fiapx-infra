@@ -293,3 +293,21 @@
   simuladores do fluxo e prova do provider em loopback. A árvore
   `base/` coincide com a `main`, incluindo ECR e S3. Permissões, regras
   externas, plano em PR e preservação de recursos reais seguem pendentes.
+
+## 2026-12-22 · FIAP X #8, plano sintético em PR
+
+- Base do delta: PR #11 em `7ee4b803ab54d626106307d6b97dc5c4daff4335`.
+- O check existente roda um plano por raiz com provider AWS simulado,
+  state vazio em memória e uma rede isolada. O candidato de HML continua
+  inativo com os bloqueios de `UP` e `DOWN`.
+- Ponytail e Ponytail Review aplicados. O passo do CI foi reproduzido
+  localmente com Terraform 1.11.4. A execução remota deste delta segue
+  pendente.
+
+## 2026-12-22 · FIAP X #8, imagem do runner do plano em PR
+
+- Base da correção: PR #11 em `7ee4b803ab54d626106307d6b97dc5c4daff4335`
+  com o delta do plano sintético r1.
+- O check usa `ubuntu-24.04`. `sudo -n` abre o namespace de rede.
+  `setpriv` remove os privilégios antes dos planos de `base` e `runtime`.
+  Os nomes e as condições dos checks foram preservados.

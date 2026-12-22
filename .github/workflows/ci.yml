@@ -11,7 +11,7 @@ permissions:
 jobs:
   validate:
     name: Format and validate Terraform
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,11 +32,31 @@ jobs:
         run: bash scripts/test-infra.sh
       - name: Validate base
         run: |
-          terraform -chdir=base init -backend=false -input=false
+          terraform -chdir=base init -backend=false -input=false -lockfile=readonly
           terraform -chdir=base validate
       - name: Validate runtime
         run: |
-          terraform -chdir=runtime init -backend=false -input=false
+          terraform -chdir=runtime init -backend=false -input=false -lockfile=readonly
           terraform -chdir=runtime validate
+      - name: Plan base and runtime with synthetic data (PR only)
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          runner_uid="$(id -u)"
+          if [ "$runner_uid" -eq 0 ]; then
+            echo "The synthetic plan requires a non-root runner user." >&2
+            exit 1
+          fi
+          clean_home="$(mktemp -d)"
+          terraform_bin="$(command -v terraform)"
+          for root in base runtime; do
+            echo "Synthetic plan for ${root} (no HML state)"
+            # Only namespace setup needs root. Drop privileges before starting Terraform.
+            /usr/bin/sudo -n -- /usr/bin/unshare --net -- \
+              /usr/bin/setpriv --reuid "$runner_uid" --regid "$(id -g)" --clear-groups \
+              --inh-caps=-all --ambient-caps=-all --bounding-set=-all --no-new-privs -- \
+              /usr/bin/env -i HOME="$clean_home" PATH=/usr/bin:/bin CHECKPOINT_DISABLE=1 \
+              "$terraform_bin" -chdir="$root" test -filter=tests/pr-plan.tftest.hcl -verbose -no-color
+          done
       - name: Test runtime account guard with local AWS fixtures
         run: python3 scripts/test-runtime-account.py
