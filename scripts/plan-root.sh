@@ -21,4 +21,9 @@ require_default_workspace "$root"
 export TF_WORKSPACE=default
 "$repo_root/scripts/bootstrap-backend.sh" "$root_name" "$root/backend.hcl" existing
 terraform -chdir="$root" init -input=false -reconfigure -backend-config=backend.hcl
-terraform -chdir="$root" plan -input=false
+
+plan_args=()
+if [[ "$root_name" == base ]]; then
+  plan_args+=("-var=hml_account_id=$FIAPX_HML_ACCOUNT_ID")
+fi
+terraform -chdir="$root" plan -input=false "${plan_args[@]}"
