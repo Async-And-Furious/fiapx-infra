@@ -118,3 +118,18 @@ aws sesv2 send-email \
 ```
 
 `$SES_REMETENTE` é a saída `ses_remetente` do `base`. O e-mail tem que chegar a um endereço verificado.
+
+## base: armazenamento de vídeos e ZIPs
+
+`base/s3.tf` configura o bucket privado `fiapx-hml-videos-<conta>` em
+`us-east-2`. O sufixo vem da conta usada pelo provider AWS. O bucket bloqueia
+acesso público, desabilita ACLs e usa criptografia padrão SSE-S3 (AES256).
+O bucket pertence ao state persistente `base`. O `down` atua apenas no
+state `runtime`, sem atingir o bucket ou os objetos.
+
+Os ZIPs em `zips/` não expiram. A proposta de expirar apenas os originais em
+`videos/` após 1 dia aguarda decisão do grupo no
+[épico #7](https://github.com/Async-And-Furious/fiapx-video-api/issues/7).
+Enquanto isso, o bucket fica sem regra de expiração. A validação do acesso
+anônimo e da permanência dos objetos após `down` segue no
+[card #10](https://github.com/Async-And-Furious/fiapx-video-api/issues/10).
