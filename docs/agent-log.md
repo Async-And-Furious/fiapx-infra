@@ -252,3 +252,44 @@
   verifica o argumento de conta de `base` no fluxo de plano.
 - Ponytail e Ponytail Review aplicados. Revisões independentes e homologação
   na AWS continuam pendentes.
+
+## 2026-12-21 — FIAP X #8, critério do grep e backend fixo no teste
+
+- Base: PR #7 em `824c9e6d042389fd0016ba2f0337609d3238425e`.
+- A asserção negativa de `scripts/test-infra.sh` carregava o nome do bucket de
+  state da Fase 4 e fazia o `grep` do critério de aceite da #8 encontrar uma
+  ocorrência. Ela foi trocada por uma comparação exata do `backend.hcl` de
+  `runtime` com o conteúdo fixo esperado.
+- A nova checagem também reprova região diferente e configuração extra no
+  backend, que a suíte anterior aceitava. O `grep` do critério não encontra mais
+  nada na árvore de trabalho.
+- Ponytail e Ponytail Review aplicados. Passaram a suíte simulada, a sintaxe
+  Bash e `terraform fmt`, sem chamada à AWS.
+
+## 2026-12-22 · FIAP X #8, proposta local dos workflows de HML
+
+- Base: `main` em `0d21c19c3e5065593932e4f3587b0b2509c856a3` com o patch do
+  critério 4 reaplicado à parte.
+- A proposta cobre bootstrap, plano, subida e desligamento. Consta fora dos
+  workflows executáveis, condicionada à validação de OIDC e de HML.
+- Conta, role, bucket e raízes fixas são conferidos. A trava da conta de
+  `runtime` e a recusa de diretório de dados compartilhado reaproveitam a
+  correção revisada. O código de ECR e S3 de `base` permanece intacto.
+- Ponytail e Ponytail Review aplicados. Conferi o fluxo, os chamadores,
+  as duas raízes, a sintaxe dos workflows e as regressões em simulação.
+
+## 2026-12-22 · FIAP X #8, correções dos workflows candidatos
+
+- Base do delta: `main` em `0d21c19c3e5065593932e4f3587b0b2509c856a3` com
+  grep r1 e workflows r1. O candidato segue fora dos workflows executáveis.
+- A proposta associa cada operação a um ambiente e subject OIDC distintos.
+  `PLAN` remoto usa leitura sem lock e publica só as contagens por raiz e ação.
+  `UP` e `DOWN` falham antes de obter credenciais até aprovar e testar a
+  recuperação restrita do estado. `DOWN` exige revisão independente no GitHub.
+- Falhas de persistência publicam um diagnóstico fixo, sem conteúdo do state.
+  O roteiro registra a espera mínima recomendada de 15 minutos e a checagem
+  dos controles antes da primeira escrita no bucket após habilitar versionamento.
+- Passaram Bash, YAML, actionlint, `fmt`, `validate`, busca do critério 4,
+  simuladores do fluxo e prova do provider em loopback. A árvore
+  `base/` coincide com a `main`, incluindo ECR e S3. Permissões, regras
+  externas, plano em PR e preservação de recursos reais seguem pendentes.

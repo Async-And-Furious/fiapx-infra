@@ -22,6 +22,7 @@ if [[ "$region" != "us-east-2" ]]; then
   echo "This HML bootstrap is restricted to us-east-2." >&2
   exit 2
 fi
+export AWS_REGION="$region"
 
 expected_account_id=${FIAPX_HML_ACCOUNT_ID:-}
 if [[ ! "$expected_account_id" =~ ^[0-9]{12}$ ]]; then
@@ -40,8 +41,9 @@ if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
   echo "::add-mask::$account_id"
 fi
 
-bucket="fiapx-tfstate-${account_id}"
-if ! aws s3api head-bucket --bucket "$bucket" >/dev/null 2>&1; then
+bucket="fiapx-tfstate-${expected_account_id}"
+bucket_args=(--bucket "$bucket" --expected-bucket-owner "$expected_account_id")
+if ! aws s3api head-bucket "${bucket_args[@]}" >/dev/null 2>&1; then
   if [[ "$bucket_mode" == "existing" ]]; then
     echo "State bucket is required for this operation; refusing to create it." >&2
     exit 1
@@ -50,32 +52,36 @@ if ! aws s3api head-bucket --bucket "$bucket" >/dev/null 2>&1; then
     --bucket "$bucket" \
     --region "$region" \
     --create-bucket-configuration "LocationConstraint=$region"
-  aws s3api wait bucket-exists --bucket "$bucket"
+  aws s3api wait bucket-exists "${bucket_args[@]}"
+fi
+
+if ! bucket_region=$(aws s3api get-bucket-location "${bucket_args[@]}" --query LocationConstraint --output text) ||
+  [[ "$bucket_region" != "$region" ]]; then
+  echo "State bucket must be owned by HML in us-east-2." >&2
+  exit 1
 fi
 
 if [[ "$bucket_mode" == "create" ]]; then
-  aws s3api put-bucket-versioning --bucket "$bucket" \
+  aws s3api put-bucket-versioning "${bucket_args[@]}" \
     --versioning-configuration Status=Enabled
-  aws s3api put-bucket-encryption --bucket "$bucket" \
+  aws s3api put-bucket-encryption "${bucket_args[@]}" \
     --server-side-encryption-configuration \
     '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
-  aws s3api put-public-access-block --bucket "$bucket" \
+  aws s3api put-public-access-block "${bucket_args[@]}" \
     --public-access-block-configuration \
     BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
-else
-  versioning=$(aws s3api get-bucket-versioning --bucket "$bucket" \
-    --query 'Status' --output text)
-  encryption=$(aws s3api get-bucket-encryption --bucket "$bucket" \
-    --query 'ServerSideEncryptionConfiguration.Rules[0].ApplyServerSideEncryptionByDefault.SSEAlgorithm' \
-    --output text)
-  public_access=$(aws s3api get-public-access-block --bucket "$bucket" \
-    --query '[PublicAccessBlockConfiguration.BlockPublicAcls,PublicAccessBlockConfiguration.IgnorePublicAcls,PublicAccessBlockConfiguration.BlockPublicPolicy,PublicAccessBlockConfiguration.RestrictPublicBuckets]' \
-    --output text)
-  if [[ "$versioning" != "Enabled" || "$encryption" != "AES256" ||
-    "$public_access" != $'True\tTrue\tTrue\tTrue' ]]; then
-    echo "State bucket controls are missing or not readable; refusing to continue." >&2
-    exit 1
-  fi
+fi
+
+versioning=$(aws s3api get-bucket-versioning "${bucket_args[@]}" --query Status --output text)
+encryption=$(aws s3api get-bucket-encryption "${bucket_args[@]}" \
+  --query 'ServerSideEncryptionConfiguration.Rules[0].ApplyServerSideEncryptionByDefault.SSEAlgorithm' --output text)
+public_access=$(aws s3api get-public-access-block "${bucket_args[@]}" \
+  --query '[PublicAccessBlockConfiguration.BlockPublicAcls,PublicAccessBlockConfiguration.IgnorePublicAcls,PublicAccessBlockConfiguration.BlockPublicPolicy,PublicAccessBlockConfiguration.RestrictPublicBuckets]' \
+  --output text)
+if [[ "$versioning" != "Enabled" || "$encryption" != "AES256" ||
+  "$public_access" != $'True\tTrue\tTrue\tTrue' ]]; then
+  echo "State bucket controls are missing or not readable; refusing to continue." >&2
+  exit 1
 fi
 
 mkdir -p "$(dirname "$output")"

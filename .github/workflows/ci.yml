@@ -14,9 +14,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: 1.11.4
+          terraform_wrapper: false
       - name: Check formatting
         run: terraform fmt -check -recursive
       - name: Check shell scripts and YAML
@@ -24,7 +27,7 @@ jobs:
           for script in scripts/*.sh; do
             bash -n "$script" || exit $?
           done
-          ruby -e 'require "yaml"; ARGV.each { |file| YAML.load_file(file) }' .github/workflows/ci.yml .github/workflows/trivy.yml
+          ruby -e 'require "yaml"; ARGV.each { |file| YAML.load_file(file) }' .github/workflows/ci.yml .github/workflows/trivy.yml .github/hml/hml.candidate.yml
       - name: Test backend, plan and destroy safety with AWS/Terraform shims
         run: bash scripts/test-infra.sh
       - name: Validate base
@@ -35,3 +38,5 @@ jobs:
         run: |
           terraform -chdir=runtime init -backend=false -input=false
           terraform -chdir=runtime validate
+      - name: Test runtime account guard with local AWS fixtures
+        run: python3 scripts/test-runtime-account.py
