@@ -139,3 +139,16 @@ Os ZIPs em `zips/` não expiram. A proposta de expirar apenas os originais em
 Enquanto isso, o bucket fica sem regra de expiração. A validação do acesso
 anônimo e da permanência dos objetos após `down` segue no
 [card #10](https://github.com/Async-And-Furious/fiapx-video-api/issues/10).
+
+## runtime: roles de Pod Identity (fiapx-video-api#54)
+
+`runtime/pod_identity.tf` cria as roles `fiapx-hml-video-api-pod` e
+`fiapx-hml-video-worker-pod`, com trust em `pods.eks.amazonaws.com` e as
+permissões listadas na
+[#12](https://github.com/Async-And-Furious/fiapx-video-api/issues/12), cada
+uma restrita aos ARNs da Fase 5. Os ARNs saem dos nomes fixos do `base`
+(bucket, filas e User Pool `fiapx-hml-users`), então o plano do `runtime`
+exige o Cognito do `base` já aplicado. O segredo do RDS se chama
+`fiapx-hml-db`. A associação com as ServiceAccounts `video-api` e
+`video-worker` entra junto do cluster EKS
+([#9](https://github.com/Async-And-Furious/fiapx-video-api/issues/9)).
