@@ -36,10 +36,9 @@ para sem gravar o backend. O backend gerado também usa `allowed_account_ids`
 para que o próprio Terraform valide a conta das credenciais que resolver.
 [Configuração do backend S3][backend-s3]
 
-O provider AWS de `base` também usa `allowed_account_ids`, com o mesmo ID
-esperado. `scripts/plan-root.sh base` repassa `FIAPX_HML_ACCOUNT_ID` como
-`hml_account_id`. Para operações autorizadas diretamente no Terraform de
-`base`, informe `-var="hml_account_id=${FIAPX_HML_ACCOUNT_ID:?}"`.
+Os providers AWS de `base` e `runtime` também usam `allowed_account_ids`.
+Os fluxos repassam `FIAPX_HML_ACCOUNT_ID` como `hml_account_id`. Para operações
+autorizadas diretamente no Terraform, informe `-var="hml_account_id=${FIAPX_HML_ACCOUNT_ID:?}"`.
 
 ## Bootstrap e uso local
 
@@ -63,11 +62,25 @@ precisa também de
 configurar os controles. O comando grava `base/backend.hcl`; o fluxo abaixo
 revalida o bucket em modo `existing` antes de inicializar Terraform.
 
-No modo `existing`, usado pelos scripts de planejamento e desligamento, o
-bootstrap não cria nem altera o bucket: confirma que ele existe e lê seus
-controles antes de gerar a configuração. Requer `s3:ListBucket`, `s3:GetBucketVersioning`,
-`s3:GetEncryptionConfiguration` e `s3:GetBucketPublicAccessBlock`. Nenhum modo
-cria roles IAM ou aplica Terraform.
+Na primeira habilitação do versionamento, registre a hora da confirmação do
+S3 e aguarde **pelo menos 15 minutos** antes de liberar o primeiro `PUT` ou
+`DELETE` de objetos no bucket, inclusive locks `.tflock` e arquivos de state.
+Um retorno `Enabled` confirma a configuração e ainda pode ocorrer durante
+a propagação. Se não houver evidência da hora da habilitação, mantenha as
+escritas suspensas e conte 15 minutos a partir da primeira confirmação de
+`Enabled` após a mudança. Após a espera, execute a checagem de leitura
+`scripts/bootstrap-backend.sh base base/backend.hcl existing` com a conta
+aprovada. Ela deve confirmar proprietário, região, versionamento, SSE-S3 e
+bloqueio de acesso público antes da primeira escrita. Mantenha os escritores
+bloqueados se a checagem falhar. Confirme o padrão de criptografia autorizado antes
+de usar o modo `create` sobre um bucket existente. [AWS S3][versionamento]
+
+O bootstrap confere o proprietário esperado e a região `us-east-2`. Os dois
+modos conferem os controles antes de gravar a configuração. O modo `existing`,
+usado em `plan`, `up` e `down`, apenas consulta o bucket. Para as consultas,
+a identidade precisa de `s3:ListBucket`, `s3:GetBucketLocation`,
+`s3:GetBucketVersioning`, `s3:GetEncryptionConfiguration` e
+`s3:GetBucketPublicAccessBlock`.
 Antes de executar `plan` em `base/`, configure externamente
 `TF_VAR_ses_sender_email` e `TF_VAR_newrelic_account_id`. Se precisar de
 endereços de teste do SES, configure também `TF_VAR_ses_test_emails`.
@@ -77,9 +90,9 @@ scripts/plan-root.sh base
 scripts/plan-root.sh runtime
 ```
 
-O script valida `TF_WORKSPACE`, a seleção persistida em `.terraform/environment`
-da raiz escolhida (ou em `$TF_DATA_DIR/environment`) e recusa `TF_DATA_DIR`
-relativo antes de chamar AWS ou Terraform. Depois fixa `TF_WORKSPACE=default`,
+O script valida `TF_WORKSPACE` e a seleção persistida em `.terraform/environment`.
+Recusa `TF_DATA_DIR` não vazio, overrides por `TF_CLI_ARGS*` e caminhos
+simbólicos de backend antes de chamar AWS ou Terraform. Depois fixa `TF_WORKSPACE=default`,
 verifica o bucket existente sem alterá-lo, gera o backend da raiz selecionada,
 executa `init -reconfigure` com essa chave fixa e então `plan`. Isso evita que
 uma seleção antiga de workspace leve o plano a outro state. Não executa `apply`.
@@ -97,8 +110,8 @@ scripts/destroy-runtime.sh 'DESTROY HML'
 O script rejeita qualquer outro texto antes de chamar a AWS CLI ou Terraform.
 Como o fluxo de plano, recusa `TF_WORKSPACE` diferente de `default` e uma
 seleção diferente persistida na raiz `runtime` antes de consultar a AWS.
-Caminhos relativos em `TF_DATA_DIR` são recusados para evitar ambiguidade com
-`-chdir`. As duas chamadas Terraform recebem explicitamente
+O `TF_DATA_DIR` deve ficar vazio para impedir compartilhamento de metadados
+entre as raízes. As duas chamadas Terraform recebem explicitamente
 `TF_WORKSPACE=default`. O modo de desligamento
 exige que o bucket de state já exista; não cria o bucket nem altera seus
 controles. Não existe opção para selecionar `base` como alvo do fluxo.
@@ -127,16 +140,14 @@ Substitua `<account-id>` pelos 12 dígitos da conta AWS FIAP X.
 | `arn:aws:s3:::fiapx-tfstate-<account-id>/fiapx-infra/runtime/terraform.tfstate.tflock` | `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` |
 
 `DeleteObject` é necessário nos objetos `.tflock` para liberar o lock, não nos
-objetos de state. A identidade futura do CI precisa dos mesmos direitos de
-state/lock, limitados às raízes usadas pelos workflows que forem aprovados. As
-permissões efetivas dependem da policy aplicada na AWS e não foram homologadas
-neste incremento. Consulte também a
+objetos de state. O plano local acima usa o lock. Os direitos do candidato
+remoto estão definidos abaixo por operação. Consulte também a
 [documentação do backend S3 do Terraform](https://developer.hashicorp.com/terraform/language/backend/s3#permissions-required).
 
-Essa checagem confirma apenas a existência legível do bucket, versionamento
-habilitado, criptografia SSE-S3 (`AES256`) e os quatro bloqueios públicos. Ela
-não valida políticas IAM, ownership, retenção, acesso de terceiros, nem prova
-isolamento efetivo em AWS. A separação das chaves e do nome do bucket evita
+Essa checagem confirma o proprietário e a região, versionamento habilitado,
+criptografia SSE-S3 (`AES256`) e os quatro bloqueios públicos. Retenção, acesso
+de terceiros e isolamento efetivo dependem da policy e da homologação.
+A separação das chaves e do nome do bucket evita
 referências à configuração da Fase 4 neste código; uma policy IAM restrita ao
 bucket e às chaves da Fase 5 ainda precisa ser configurada e verificada fora
 deste incremento. Buckets SSE-KMS não são aceitos pelo modo `existing` nesta
@@ -159,11 +170,110 @@ na proteção da `main` e confirmar esse nome no PR. A proteção por PR e
 checagens do CI nos três repositórios ainda precisa de evidência.
 [Regras de checagens obrigatórias do GitHub][checks]
 
-O `plan` remoto e os workflows `up`/`down` dependem da autenticação em HML.
-O `up` aplica `base` antes de `runtime`. O `down` é restrito a `runtime`.
+### Proposta de workflow HML
 
-As variáveis SES `TF_VAR_ses_sender_email` e `TF_VAR_ses_test_emails` devem vir
-da configuração do GitHub, fora do código versionado.
+A [proposta](../.github/hml/hml.candidate.yml) está fora de
+`.github/workflows`. Preserve essa localização até a aprovação de publicação,
+a confirmação de OIDC/SCP e a validação dos controles AWS e GitHub. Configure
+previamente os quatro ambientes, restritos à branch `main` exata e sem tags.
+Exija PR e checagens do CI nas três branches `main` e audite a ausência de chaves
+AWS estáticas. O indicador `ref_protected` do job cobre apenas a existência de
+proteção. [Regras de ambientes do GitHub][ambientes]
+
+| Operação | Ambiente | Sufixo do subject | Permissões mínimas da role |
+|---|---|---|---|
+| `BOOTSTRAP` | `hml-bootstrap` | `:environment:hml-bootstrap` | Consultas de controles e `s3:CreateBucket`, `s3:PutBucketVersioning`, `s3:PutEncryptionConfiguration` e `s3:PutBucketPublicAccessBlock`, somente no bucket dedicado. Sem ações de objetos ou de infraestrutura. |
+| `PLAN` | `hml-plan` | `:environment:hml-plan` | Consultas de controles, `s3:GetObject` nas duas chaves de state e APIs de leitura necessárias aos recursos do código revisado. Sem escrita de state, objeto de lock ou recurso. |
+| `UP` | `hml-up` | `:environment:hml-up` | Consultas de controles, leitura e escrita nas duas chaves de state, locks das duas raízes e somente as ações necessárias à criação e atualização dos recursos de HML de ambas as raízes. |
+| `DOWN` | `hml-down` | `:environment:hml-down` | Consultas de controles, leitura e escrita na chave de state de `runtime`, lock de `runtime` e somente as ações necessárias à remoção dos recursos de `runtime`. Sem acesso a state, lock ou recursos de `base`, incluindo ECR e S3 de dados. |
+
+- Use o [procedimento de OIDC](#configuração-manual-de-oidc-em-hml) para
+  fixar `aud=sts.amazonaws.com` e o subject completo, exato e exclusivo de
+  cada ambiente. Valide as quatro sessões e confirme que o subject de
+  `hml-plan` não assume as roles das demais operações. Configure
+  `FIAPX_HML_ACCOUNT_ID` fora da sessão e cada `FIAPX_HML_<OPERAÇÃO>_ROLE_ARN`
+  apenas no ambiente correspondente, sem valor alternativo no repositório
+  ou na organização. Habilite `FIAPX_HML_OIDC_ENABLED=true` no ambiente somente
+  após a validação e a autorização. Para `PLAN` e `UP`, configure
+  `SES_SENDER_EMAIL`, `SES_TEST_EMAILS` (JSON opcional) e `NEWRELIC_ACCOUNT_ID`
+  como segredos dos ambientes que os usam.
+- As consultas de controles são as do modo `existing`. Em roles de escrita
+  Terraform, use `GetObject` e `PutObject` somente nas chaves de state autorizadas
+  e `GetObject`, `PutObject` e `DeleteObject` somente nos locks correspondentes.
+  Restrinja as ações de serviço ao inventário da versão e à conta e região de
+  HML, inclusive quando uma ação de listagem exigir recurso amplo. Confirme
+  na AWS que policies de role, bucket e SCP em conjunto preservam essas fronteiras,
+  inclusive a ausência de acesso ao bucket da Fase 4. Simulação local valida
+  o fluxo, enquanto permissões efetivas precisam de prova administrativa.
+- `PLAN` usa `default`, `init -reconfigure` e `plan -lock=false` em
+  `base` e depois `runtime`. O resumo contém apenas contagens das ações
+  planejadas por raiz. Uma substituição conta uma vez. Planos salvos e
+  JSON podem conter segredos e ficam privados no runner. Coordene a janela
+  de leitura sem escritores externos concorrentes, pois a concorrência
+  do workflow só cobre suas próprias execuções. Se um plano futuro
+  precisar de lock, trate isso em revisão separada. A permissão de escrita
+  nesse desenho se limitaria aos dois objetos `.tflock`, após a propagação
+  do versionamento, e manteria state e recursos somente leitura.
+  [Lock de Terraform][plan-lock] · [Permissões S3][backend-s3]
+- `UP` e `DOWN` falham no despacho, em job sem credenciais, e ficam fora
+  da condição do job que pede OIDC. A remoção desse bloqueio exige revisão
+  de código após a prova de recuperação e retomada abaixo. Para `DOWN`,
+  configure antes o ambiente `hml-down` com revisor obrigatório,
+  **Prevent self-review** e bypass administrativo desabilitado. Comprove
+  que o solicitante não aprova a própria execução e que a aprovação de outra
+  pessoa ocorre antes de emitir o token. Se a configuração não estiver
+  disponível no plano ou repositório, mantenha `DOWN` bloqueado. A frase
+  `DESTROY HML` é confirmação adicional e o alvo é `runtime/default`.
+  [Revisão independente no GitHub][ambientes]
+
+### Plano sintético em PR
+
+O check `Format and validate Terraform` roda `terraform test` em modo `plan`
+para `base` e `runtime`. Cada raiz usa um provider AWS simulado, variáveis
+fictícias e state de teste vazio em memória. `base` planeja a criação dos
+recursos com os dados de teste. `runtime` pode retornar sem mudanças enquanto
+estiver sem recursos. Falhas de configuração ou de isolamento reprovam o check.
+
+O CI inicializa os providers com os lockfiles e `-backend=false`. O runner
+`ubuntu-24.04` usa `sudo -n` para criar um namespace de rede vazio com
+`unshare --net`. Antes de executar o Terraform, `setpriv` volta ao UID e GID
+do runner, remove grupos suplementares e capacidades e impede que o processo
+ganhe privilégios. O plano roda com ambiente limpo, sem credenciais AWS e sem
+rede IP. Se o isolamento ou a redução de privilégios falhar, o passo termina
+antes de executar o plano. Para reproduzir, inicialize as duas raízes com os
+comandos do CI e rode o passo `Plan base and runtime with synthetic data
+(PR only)` como usuário comum em Linux com `sudo -n`, `unshare` e `setpriv`.
+
+O resultado sintético aparece no log do PR. O `PLAN` real compara código com o
+state de HML e permanece no candidato manual e inativo, restrito à `main`
+protegida quando for autorizado. A abertura do endpoint do EKS depende do
+cluster e de autorização própria.
+
+### Recuperação após falha ao gravar estado
+
+Antes de liberar `UP` ou `DOWN`, aprove e comprove, inclusive em cancelamento
+ou perda do runner, como um operador autorizado recupera uma cópia do estado
+fora do runner efêmero. Defina armazenamento privado criptografado, acesso
+temporário e auditado restrito à equipe de recuperação, retenção e descarte
+aprovados. A identidade da operação regular não deve poder restaurar state
+arbitrário. A recuperação não usa logs do GitHub, `GITHUB_STEP_SUMMARY` nem
+artefatos comuns.
+
+Se o Terraform falhar ao persistir, o candidato indica operação, raiz, etapa
+e presença do arquivo local `errored.tfstate`. Se o Terraform não conseguir
+criar esse arquivo, pode emitir o state bruto na própria saída. O candidato
+retém a saída de escrita apenas em arquivo privado e efêmero do runner e
+publica somente um diagnóstico fixo. A retenção local ainda depende da vida
+do runner e não atende ao requisito de recuperação.
+[Persistência de state no Terraform][recuperacao-state]
+
+Bloqueie novas escritas e designe o responsável pela recuperação. Confira conta,
+raiz, chave, workspace, versão do objeto, serial e linhagem antes de avaliar
+qualquer restauração. Valide o estado resultante e os recursos reais, incluindo
+a preservação de `base`, e gere um novo plano revisado antes de retomar. Se o
+arquivo de recuperação estiver ausente, compare a versão remota e o inventário
+real para definir a reconciliação. Exija aprovação específica do operador
+responsável antes de uma restauração ou nova execução. Não libere retry automático.
 
 ### Acesso temporário ao EKS
 
@@ -242,7 +352,8 @@ STS novamente na sessão administrativa antes de qualquer alteração.
    | Contexto do job autorizado | Formato padrão do `sub` |
    |---|---|
    | Branch `main`, sem ambiente e fora de PR | `repo:Async-And-Furious@<org-id>/<repo>@<repo-id>:ref:refs/heads/main` |
-   | Com ambiente `hml` | `repo:Async-And-Furious@<org-id>/<repo>@<repo-id>:environment:hml` |
+   | Infra com ambiente por operação | `repo:Async-And-Furious@<org-id>/fiapx-infra@<repo-id>:environment:<ambiente>` |
+   | API/worker, quando autorizado, com ambiente `hml` | `repo:Async-And-Furious@<org-id>/<repo>@<repo-id>:environment:hml` |
 
    Substitua os marcadores pelos nomes e IDs confirmados no GitHub. Antes
    de aplicar a política, confirme o valor de `sub` efetivamente emitido
@@ -250,7 +361,7 @@ STS novamente na sessão administrativa antes de qualquer alteração.
    curingas. Registre apenas as informações necessárias à conferência,
    sem imprimir ou guardar o token. Se o valor divergir do esperado,
    confira a configuração OIDC do repositório antes de prosseguir.
-   Com `hml`, o `sub` identifica o ambiente e omite a branch. Nas
+   Com ambiente, o `sub` identifica o ambiente e omite a branch. Nas
    [regras de deploy do ambiente][ambientes], permita apenas a branch
    `main` exata, sem tags. Limite o job autenticado a eventos aprovados
    de `refs/heads/main`, mantenha eventos e código de PR fora desse job
@@ -264,17 +375,13 @@ STS novamente na sessão administrativa antes de qualquer alteração.
    `aws-actions/configure-aws-credentials` com `role-to-assume` para obter
    credenciais temporárias.
 
-Se houver bloqueio confirmado à criação do provedor, a alternativa condicionada
-é um usuário IAM dedicado exclusivamente ao HML. Limite as ações aos
-recursos do job e ao bucket e chaves de state e lock que ele usa. Reserve
-a criação do bucket e seus controles ao fluxo que precise dessa permissão.
-Guarde a chave somente nos segredos do ambiente `hml` do repositório autorizado,
-com a mesma restrição à `main`. Defina quem gira e revoga a chave e retire-a ao
-adotar OIDC. [Boas práticas de IAM][iam]
+Se o provedor estiver indisponível por restrição confirmada, mantenha o
+candidato inativo. Uma alternativa de autenticação depende de decisão do grupo
+e de revisão do critério de OIDC da issue.
 
 Para aceitar o acesso, comprove que um job autorizado da `main` autentica
-na conta esperada e que outra branch e um PR de fork ficam sem role e sem
-acesso à chave. No caminho OIDC, confirme a ausência de chaves guardadas.
+na conta esperada e que outra branch e um PR de fork ficam sem role.
+Confirme a ausência de chaves estáticas guardadas nos três repositórios.
 O desenho e a execução de um `plan` em PR que precise de state real seguem
 pendentes de decisão para preservar essas restrições.
 
@@ -291,4 +398,6 @@ pendentes de decisão para preservar essas restrições.
 [ambientes]: https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments
 [criar-role]: https://docs.aws.amazon.com/cli/latest/reference/iam/create-role.html
 [atualizar-role]: https://docs.aws.amazon.com/cli/latest/reference/iam/update-assume-role-policy.html
-[iam]: https://docs.aws.amazon.com/IAM/latest/UserGuide/best-practices.html
+[versionamento]: https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutBucketVersioning.html
+[plan-lock]: https://developer.hashicorp.com/terraform/cli/commands/plan#lock-false
+[recuperacao-state]: https://developer.hashicorp.com/terraform/language/state/backends#state-storage

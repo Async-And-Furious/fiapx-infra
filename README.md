@@ -6,7 +6,8 @@ Terraform fica separado em `base` (persistente) e `runtime` (temporário).
 ## Planejamento local
 
 Configure a [sessão AWS de HML](docs/hml-backend.md#sessão-aws-de-hml) e exporte
-`FIAPX_HML_ACCOUNT_ID` com o ID esperado da conta. Forneça
+`FIAPX_HML_ACCOUNT_ID` com o ID esperado da conta. Deixe `TF_DATA_DIR` vazio
+para cada raiz usar seu próprio diretório de dados. Forneça
 `TF_VAR_ses_sender_email` e `TF_VAR_newrelic_account_id` fora do repositório
 antes de planejar `base`.
 
@@ -65,12 +66,17 @@ scripts/destroy-runtime.sh 'DESTROY HML'
 
 O CI valida Terraform sem usar o backend e roda testes simulados. O Trivy reprova
 achados `CRITICAL`; severidades inferiores não reprovam por severidade. Quando
-gerado, o SARIF é preservado como artefato por sete dias. Ainda faltam a
-implementação e a homologação dos workflows remotos de `plan`, `up` e `down`.
+gerado, o SARIF é preservado como artefato por sete dias. A
+[proposta de operação HML](docs/hml-backend.md#proposta-de-workflow-hml) cobre
+`bootstrap`, `plan`, `up` e `down`, com um ambiente protegido por operação.
+O candidato está inativo. `up` e `down` ficam bloqueados até aprovar e testar a
+recuperação do estado e a retomada. `down` também exige aprovação independente
+no ambiente `hml-down`. A ativação depende dos controles em GitHub e AWS e de
+autorização para homologação.
 Faça a [verificação de OIDC em HML](docs/hml-backend.md#verificar-oidc-em-hml).
 O guia descreve a [configuração manual pela CLI](docs/hml-backend.md#configuração-manual-de-oidc-em-hml),
-reservada a administradores autorizados, e os controles da alternativa IAM
-restrita à `main` e da restauração do acesso ao EKS.
+reservada a administradores autorizados, e os controles da restauração do
+acesso ao EKS.
 
 ## base: filas SQS e SES (#11)
 

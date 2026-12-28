@@ -1,0 +1,85 @@
+# Candidate only. GitHub does not register files from this directory as workflows.
+name: Infra HML
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Operação de infraestrutura
+        type: choice
+        options: [PLAN, BOOTSTRAP, UP, DOWN]
+        required: true
+      confirmation:
+        description: Digite DESTROY HML para desligar o runtime
+        type: string
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: fiapx-infra-hml
+  cancel-in-progress: false
+
+jobs:
+  writes-blocked:
+    if: inputs.operation == 'UP' || inputs.operation == 'DOWN'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Bloquear alteração de recursos
+        run: |
+          echo "::error::UP e DOWN bloqueados. Falta aprovar e testar a recuperação restrita do estado e a retomada."
+          exit 1
+
+  hml:
+    # UP and DOWN require a reviewed change to this gate after recovery is approved.
+    if: >-
+      github.repository == 'Async-And-Furious/fiapx-infra' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      (inputs.operation == 'PLAN' || inputs.operation == 'BOOTSTRAP')
+    runs-on: ubuntu-latest
+    # Pre-create distinct environments. hml-down requires independent review.
+    environment: ${{ fromJSON('{"BOOTSTRAP":"hml-bootstrap","PLAN":"hml-plan","UP":"hml-up","DOWN":"hml-down"}')[inputs.operation] }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      HML_OPERATION: ${{ inputs.operation }}
+      HML_CONFIRMATION: ${{ inputs.confirmation }}
+      FIAPX_HML_OIDC_ENABLED: ${{ vars.FIAPX_HML_OIDC_ENABLED }}
+      FIAPX_HML_ACCOUNT_ID: ${{ vars.FIAPX_HML_ACCOUNT_ID }}
+      FIAPX_HML_ROLE_ARN: ${{ vars[format('FIAPX_HML_{0}_ROLE_ARN', inputs.operation)] }}
+      AWS_REGION: us-east-2
+      AWS_EC2_METADATA_DISABLED: 'true'
+      AWS_CONFIG_FILE: /dev/null
+      AWS_SHARED_CREDENTIALS_FILE: /dev/null
+      AWS_IGNORE_CONFIGURED_ENDPOINT_URLS: 'true'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Conferir operação e configuração aprovada
+        run: bash scripts/hml-workflow.sh check "${HML_OPERATION,,}" "$HML_CONFIRMATION"
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: 1.11.4
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5.1.1
+        with:
+          role-to-assume: ${{ env.FIAPX_HML_ROLE_ARN }}
+          role-session-name: fiapx-hml-${{ github.run_id }}-${{ github.run_attempt }}
+          aws-region: us-east-2
+          allowed-account-ids: ${{ vars.FIAPX_HML_ACCOUNT_ID }}
+          unset-current-credentials: true
+      - name: Executar operação de HML
+        env:
+          TF_VAR_ses_sender_email: ${{ secrets.SES_SENDER_EMAIL }}
+          TF_VAR_ses_test_emails: ${{ secrets.SES_TEST_EMAILS || '[]' }}
+          TF_VAR_newrelic_account_id: ${{ secrets.NEWRELIC_ACCOUNT_ID }}
+        run: |
+          if [[ "$HML_OPERATION" == PLAN ]]; then
+            bash scripts/hml-workflow.sh run plan >> "$GITHUB_STEP_SUMMARY"
+          else
+            bash scripts/hml-workflow.sh run "${HML_OPERATION,,}" "$HML_CONFIRMATION"
+          fi
